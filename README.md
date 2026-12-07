@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://go.dev">
-    <img src="https://go.dev/doc/gopher/frontpage.png" alt="Go gopher" width="180">
+    <img src="https://go.dev/images/go-logo-blue.svg" alt="Go logo" width="130">
   </a>
 </p>
 
