@@ -1,3 +1,9 @@
+<p align="center">
+  <a href="https://go.dev">
+    <img src="https://go.dev/doc/gopher/frontpage.png" alt="Go gopher" width="180">
+  </a>
+</p>
+
 # go-server-basics
 
 A small REST API in Go built as a learning project. Work in progress — this README is updated as the project progresses.
