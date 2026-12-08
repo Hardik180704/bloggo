@@ -16,6 +16,7 @@ Work in progress — this README is updated as the project progresses.
 - `GET /health` — runs `SELECT 1` against the database with a 5s timeout and reports status JSON
 - `POST /api/preview` — accepts JSON `{ "title": "...", "body": "..." }`, validates the title, and echoes it back
 - `POST /api/auth/register` — validates name/email/password, hashes the password with bcrypt, and inserts the user (returns `409` on duplicate email)
+- `POST /api/auth/login` — verifies credentials with bcrypt and issues a session cookie (7-day token, stored hashed in the `sessions` table)
 - Consolidated JSON request/response helpers for the auth endpoints with a strict media-type check and a 1 MiB body limit
 - PostgreSQL connectivity via `pgx/v5` (through `database/sql`) with a 15s connect/ping timeout on startup
 - Configuration loaded from a `.env` file with `godotenv`; `DATABASE_URL` is required
@@ -29,6 +30,8 @@ Work in progress — this README is updated as the project progresses.
 | `health.go`       | `GET /health` handler (database connectivity check)                          |
 | `handlers.go`     | `POST /api/preview` handler                                                  |
 | `auth_register.go`| `POST /api/auth/register` handler (validation, bcrypt, insert)               |
+| `auth_login.go`   | `POST /api/auth/login` handler (bcrypt check, session creation)              |
+| `auth_sessions.go`| Session tokens and cookies: generation, hashing, set/clear cookie           |
 | `auth_users.go`   | `User` model and email normalization/validation (`cleanEmail`)               |
 | `auth_json.go`    | Shared helpers for auth endpoints: body reading, JSON responses, errors      |
 | `database.go`     | `openDB` — opens the pgx connection and pings it with a 15s timeout          |
@@ -104,6 +107,42 @@ Errors:
 | `409`  | Email already registered (Postgres unique constraint `23505`)  |
 | `500`  | Unexpected failure while creating the account                  |
 
+### `POST /api/auth/login`
+
+Authenticates a user and starts a session. Requires the header `Content-Type: application/json` (otherwise `415`).
+
+Request:
+
+```json
+{
+  "email": "hardik@example.com",
+  "password": "at-least-8-chars"
+}
+```
+
+Flow:
+
+1. The email is normalized (trimmed, lowercased) and validated
+2. The user's bcrypt `password_hash` is looked up by email and compared against the supplied password
+3. On success a fresh session is created and its token is issued as a cookie
+
+Success — `200 OK` with the user and a `Set-Cookie` header:
+
+```json
+{ "id": 1, "name": "Hardik", "email": "hardik@example.com" }
+```
+
+Errors:
+
+| Status | Reason                                                        |
+| ------ | ------------------------------------------------------------- |
+| `415`  | Wrong `Content-Type` (must be `application/json`)              |
+| `400`  | Malformed JSON or unreadable body                              |
+| `401`  | Invalid credentials (unknown email, wrong password, bad format) |
+| `500`  | Unexpected failure while creating the session                  |
+
+Failures return a single generic message — `"Invalid email or password"` — so the endpoint does not reveal whether an email is registered.
+
 ## Configuration
 
 The server reads a `.env` file from the project root (gitignored):
@@ -118,12 +157,14 @@ If `DATABASE_URL` is missing, startup fails immediately. Other settings are curr
 - Read header timeout: `5s`
 - Database ping timeout: `15s`
 
+Optionally, set `COOKIE_SECURE=true` to mark session cookies as `Secure` (for HTTPS deployments).
+
 ## Database schema
 
 [`schema.sql`](schema.sql) defines the tables the auth and content features build on:
 
 - **`users`** — identity (name, email), credential (bcrypt `password_hash`), and a creation timestamp. `email` has a `UNIQUE` constraint, which registration relies on for duplicate detection.
-- **`sessions`** — token-based login sessions: a hashed token (`token_hash`) as primary key, the owning `users` row, and an `expires_at` timestamp. Deleting a user cascades to their sessions.
+- **`sessions`** — token-based login sessions: a hashed token (`token_hash`) as primary key, the owning `users` row, and an `expires_at` timestamp. Login creates rows here; deleting a user cascades to their sessions.
 - **`posts`** — content owned by a user (`author_id` FK with cascade delete), with `published` and created/updated timestamps. Not exercised by any endpoint yet.
 
 Use the following command to load the schema (or re-apply it safely — it uses `CREATE TABLE IF NOT EXISTS`):
@@ -135,9 +176,11 @@ psql "$DATABASE_URL" -f schema.sql
 ## Security notes
 
 - Passwords are hashed with **bcrypt** (Go's `golang.org/x/crypto/bcrypt`, default cost) before storage; the plain-text password exists only inside the request handler.
-- API responses expose `id`, `name`, and `email` only — the `password_hash` column stays server-side.
-- Registration cache-buster header `Cache-Control: no-store` prevents intermediaries from caching auth-related responses.
-- Request bodies are capped at 1 MiB on the auth endpoints to blunt oversized-payload abuse.
+- Login compares the supplied password against the stored hash and never distinguishes a wrong email from a wrong password in its response.
+- Session tokens are 32 cryptographically random bytes (crypto/rand); only their **SHA-256 hash is stored** in the database, so a database leak does not expose usable session tokens.
+- Session cookies are `HttpOnly`, `SameSite=Lax`, scoped to `/`, valid for 7 days, and flagged `Secure` when `COOKIE_SECURE=true` — the raw token is only in the browser, the hash only in the DB.
+- API responses expose `id`, `name`, and `email` only — password hashes and session tokens stay server-side.
+- Auth endpoints send `Cache-Control: no-store` so intermediaries don't cache responses, and cap request bodies at 1 MiB.
 
 ## Getting started
 
@@ -170,6 +213,10 @@ Prerequisites: Go 1.27+, PostgreSQL.
         -d '{"name":"Hardik","email":"hardik@example.com","password":"at-least-8-chars"}' \
         http://localhost:8080/api/auth/register
 
+   curl -i -c cookies.txt -H 'Content-Type: application/json' \
+        -d '{"email":"hardik@example.com","password":"at-least-8-chars"}' \
+        http://localhost:8080/api/auth/login
+
    curl -i -H 'Content-Type: application/json' \
         -d '{"title":"Hello","body":"World"}' \
         http://localhost:8080/api/preview
@@ -177,7 +224,7 @@ Prerequisites: Go 1.27+, PostgreSQL.
 
 ## Roadmap
 
-- User login with session tokens (`sessions` table is already in the schema)
+- Logout endpoint and auth middleware for protected routes
 - CRUD endpoints for posts
 - Request logging, timeouts, and error-handling middleware
 - Tests for handlers and database access
