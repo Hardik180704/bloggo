@@ -17,6 +17,9 @@ Work in progress — this README is updated as the project progresses.
 - `POST /api/preview` — accepts JSON `{ "title": "...", "body": "..." }`, validates the title, and echoes it back
 - `POST /api/auth/register` — validates name/email/password, hashes the password with bcrypt, and inserts the user (returns `409` on duplicate email)
 - `POST /api/auth/login` — verifies credentials with bcrypt and issues a session cookie (7-day token, stored hashed in the `sessions` table)
+- `POST /api/auth/logout` — deletes the current server-side session and clears the session cookie
+- `GET /api/auth/me` — protected endpoint that resolves the current user from the session cookie
+- Middleware: an origin check on the auth endpoints (`trustedBrowserRequest`) and session authentication for protected routes (`requireAuth`)
 - Consolidated JSON request/response helpers for the auth endpoints with a strict media-type check and a 1 MiB body limit
 - PostgreSQL connectivity via `pgx/v5` (through `database/sql`) with a 15s connect/ping timeout on startup
 - Configuration loaded from a `.env` file with `godotenv`; `DATABASE_URL` is required
@@ -32,6 +35,8 @@ Work in progress — this README is updated as the project progresses.
 | `auth_register.go`| `POST /api/auth/register` handler (validation, bcrypt, insert)               |
 | `auth_login.go`   | `POST /api/auth/login` handler (bcrypt check, session creation)              |
 | `auth_sessions.go`| Session tokens and cookies: generation, hashing, set/clear cookie           |
+| `auth_logout.go`  | `POST /api/auth/logout` handler (delete session row, clear cookie)           |
+| `auth.middleware.go`| `requireAuth` session middleware, `meHandler`, origin-check middleware     |
 | `auth_users.go`   | `User` model and email normalization/validation (`cleanEmail`)               |
 | `auth_json.go`    | Shared helpers for auth endpoints: body reading, JSON responses, errors      |
 | `database.go`     | `openDB` — opens the pgx connection and pings it with a 15s timeout          |
@@ -143,21 +148,65 @@ Errors:
 
 Failures return a single generic message — `"Invalid email or password"` — so the endpoint does not reveal whether an email is registered.
 
+### `POST /api/auth/logout`
+
+Ends the current session. Like the other auth endpoints it is wrapped in the origin-check middleware.
+
+Flow: if a session cookie is present, its session row is deleted from the database; the session cookie is cleared either way, which makes the endpoint safe to call repeatedly and when not logged in.
+
+- `200 OK`
+
+  ```json
+  { "message": "Logged out successfully" }
+  ```
+
+- `500` — when the session deletion fails.
+
+Deleting the server-side row means logging out also invalidates the token itself, not just the browser cookie.
+
+### `GET /api/auth/me`
+
+Returns the user tied to the current session cookie. The route is wrapped in the `requireAuth` middleware, which validates the session against the database.
+
+- `200 OK`
+
+  ```json
+  { "id": 1, "name": "Hardik", "email": "hardik@example.com" }
+  ```
+
+- `401` — no session cookie or a malformed token (`Please log in`)
+- `500` — session could not be checked
+
+An unknown or expired token resolves to no session; the response also clears the stale cookie so the browser stops sending it.
+
+### Middleware
+
+Two handlers wrap the routes registered in `main.go`:
+
+- **`trustedBrowserRequest`** — applied to the auth-mutating endpoints (`register`, `login`, `logout`). If the request carries an `Origin` header, it must match the API origin or `FRONTEND_ORIGIN`; cross-site browser requests are rejected with `403 Forbidden`. This blunts CSRF, since a rogue site cannot silently post to these endpoints from a victim's browser.
+- **`requireAuth`** — wraps protected endpoints (currently `GET /api/auth/me`). It validates the session cookie, looks up the matching non-expired session joined with its user, and hands the `User` to the wrapped handler.
+
 ## Configuration
 
 The server reads a `.env` file from the project root (gitignored):
 
 ```
 DATABASE_URL=postgres://user:password@localhost:5432/dbname
+FRONTEND_ORIGIN=http://localhost:5173
+COOKIE_SECURE=true
 ```
 
-If `DATABASE_URL` is missing, startup fails immediately. Other settings are currently hardcoded while the project is small:
+| Variable          | Required | Setting                                                        |
+| ----------------- | -------- | -------------------------------------------------------------- |
+| `DATABASE_URL`    | yes      | PostgreSQL connection string; startup fails without it         |
+| `FRONTEND_ORIGIN` | no       | Extra `Origin` allowed by the auth endpoints' middleware       |
+| `COOKIE_SECURE`   | no       | `true` marks session cookies as `Secure` (HTTPS deployments)   |
+
+Other settings are currently hardcoded while the project is small:
 
 - Listen address: `localhost:8080`
 - Read header timeout: `5s`
 - Database ping timeout: `15s`
-
-Optionally, set `COOKIE_SECURE=true` to mark session cookies as `Secure` (for HTTPS deployments).
 
 ## Database schema
 
@@ -179,6 +228,8 @@ psql "$DATABASE_URL" -f schema.sql
 - Login compares the supplied password against the stored hash and never distinguishes a wrong email from a wrong password in its response.
 - Session tokens are 32 cryptographically random bytes (crypto/rand); only their **SHA-256 hash is stored** in the database, so a database leak does not expose usable session tokens.
 - Session cookies are `HttpOnly`, `SameSite=Lax`, scoped to `/`, valid for 7 days, and flagged `Secure` when `COOKIE_SECURE=true` — the raw token is only in the browser, the hash only in the DB.
+- Logout **deletes the session row**, so the token is invalidated for everyone holding it — clearing the browser cookie alone would leave the token usable until expiry.
+- The auth-mutating endpoints sit behind an origin-check middleware that weeds out cross-site browser requests (CSRF protection; see [Middleware](#middleware)).
 - API responses expose `id`, `name`, and `email` only — password hashes and session tokens stay server-side.
 - Auth endpoints send `Cache-Control: no-store` so intermediaries don't cache responses, and cap request bodies at 1 MiB.
 
@@ -204,18 +255,25 @@ Prerequisites: Go 1.27+, PostgreSQL.
    go run .
    ```
 
-4. Try it out:
+4. Try it out. The auth endpoints check the `Origin` header, so the examples send one explicitly (e.g. with `curl` or when testing from a script):
 
    ```sh
    curl -i http://localhost:8080/health
 
-   curl -i -H 'Content-Type: application/json' \
+   curl -i -H 'Content-Type: application/json' -H 'Origin: http://localhost:8080' \
         -d '{"name":"Hardik","email":"hardik@example.com","password":"at-least-8-chars"}' \
         http://localhost:8080/api/auth/register
 
-   curl -i -c cookies.txt -H 'Content-Type: application/json' \
+   curl -i -c cookies.txt -H 'Content-Type: application/json' -H 'Origin: http://localhost:8080' \
         -d '{"email":"hardik@example.com","password":"at-least-8-chars"}' \
         http://localhost:8080/api/auth/login
+
+   # who am I? (uses the session cookie saved by the login call)
+   curl -i -b cookies.txt http://localhost:8080/api/auth/me
+
+   # end the session again
+   curl -i -b cookies.txt -H 'Origin: http://localhost:8080' \
+        http://localhost:8080/api/auth/logout
 
    curl -i -H 'Content-Type: application/json' \
         -d '{"title":"Hello","body":"World"}' \
@@ -224,7 +282,6 @@ Prerequisites: Go 1.27+, PostgreSQL.
 
 ## Roadmap
 
-- Logout endpoint and auth middleware for protected routes
 - CRUD endpoints for posts
 - Request logging, timeouts, and error-handling middleware
 - Tests for handlers and database access
