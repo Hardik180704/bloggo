@@ -41,9 +41,13 @@ func run() error {
 
 	mux.HandleFunc("POST /api/preview", previewHandler)
 
-	mux.HandleFunc("POST /api/auth/register", registerHandler(db))
+	mux.HandleFunc("POST /api/auth/register", trustedBrowserRequest(registerHandler(db)))
 
-	mux.HandleFunc("POST /api/auth/login", loginHandler(db))
+	mux.HandleFunc("POST /api/auth/login", trustedBrowserRequest(loginHandler(db)))
+
+	mux.HandleFunc("POST /api/auth/logout", trustedBrowserRequest(logoutHandler(db)))
+
+	mux.HandleFunc("GET /api/auth/me", requireAuth(db, meHandler))
 
 	server := &http.Server{
 		Addr:              "localhost:8080",
