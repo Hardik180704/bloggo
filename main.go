@@ -43,6 +43,8 @@ func run() error {
 
 	mux.HandleFunc("POST /api/auth/register", registerHandler(db))
 
+	mux.HandleFunc("POST /api/auth/login", loginHandler(db))
+
 	server := &http.Server{
 		Addr:              "localhost:8080",
 		Handler:           mux,
