@@ -35,8 +35,9 @@ func requireAuth(db *sql.DB, next authenticatedHandler) http.HandlerFunc {
 		`, hashSessionToken(cookie.Value)).Scan(&user.ID, &user.Name, &user.Email)
 
 		if errors.Is(err, sql.ErrNoRows) {
+			// Unknown, expired, or logged-out token: simply not logged in.
 			clearSessionCookie(w)
-			authError(w, http.StatusInternalServerError, "Could not check session")
+			authError(w, http.StatusUnauthorized, "Please log in")
 			return
 		}
 
