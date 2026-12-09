@@ -1,3 +1,4 @@
 .env
-*.vscodebackend/go-basics
+.vscode/
+backend/go-basics
 backend/hello-go
