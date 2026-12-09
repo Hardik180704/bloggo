@@ -1,39 +1,42 @@
-package main
+package controllers
 
 import (
-	"database/sql"
-	"net/http"
-	"time"
 	"context"
+	"database/sql"
 	"errors"
 	"log"
+	"net/http"
+	"time"
+
+	"bloggo/backend/models"
+	"bloggo/backend/web"
 )
 
-func updatePostHandler(db *sql.DB) authenticatedHandler {
-	return func(w http.ResponseWriter, r *http.Request, user User) {
-        id, ok := readPostId(w, r)
+func UpdatePost(db *sql.DB) func(http.ResponseWriter, *http.Request, *models.User) {
+	return func(w http.ResponseWriter, r *http.Request, user *models.User) {
+		id, ok := ReadPostID(w, r)
 
 		if !ok {
 			return
 		}
 
-		var input PostInput
+		var input models.PostInput
 
-		if !readAuthJson(w, r, &input) {
+		if !web.ReadJSON(w, r, &input) {
 			return
 		}
 
-		err := validatePost(&input)
+		err := models.ValidatePost(&input)
 
 		if err != nil {
-			authError(w, http.StatusBadRequest, err.Error())
+			web.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		var post Post
+		var post models.Post
 
 		err = db.QueryRowContext(ctx, `
 			UPDATE posts
@@ -51,16 +54,16 @@ func updatePostHandler(db *sql.DB) authenticatedHandler {
 		)
 
 		if errors.Is(err, sql.ErrNoRows) {
-			authError(w, http.StatusNotFound, "Post not found")
+			web.Error(w, http.StatusNotFound, "Post not found")
 			return
 		}
 
 		if err != nil {
 			log.Printf("Update post: %v", err)
-			authError(w, http.StatusInternalServerError, "Could not update post")
+			web.Error(w, http.StatusInternalServerError, "Could not update post")
 			return
 		}
 
-		authJson(w, http.StatusOK, post)
+		web.JSON(w, http.StatusOK, post)
 	}
 }

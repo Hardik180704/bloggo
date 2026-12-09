@@ -1,4 +1,4 @@
-package main
+package controllers
 
 import (
 	"context"
@@ -6,11 +6,14 @@ import (
 	"log"
 	"net/http"
 	"time"
+
+	"bloggo/backend/models"
+	"bloggo/backend/web"
 )
 
-func deletePostHandler(db *sql.DB) authenticatedHandler {
-	return func(w http.ResponseWriter, r *http.Request, user User) {
-		id, ok := readPostId(w, r)
+func DeletePost(db *sql.DB) func(http.ResponseWriter, *http.Request, *models.User) {
+	return func(w http.ResponseWriter, r *http.Request, user *models.User) {
+		id, ok := ReadPostID(w, r)
 
 		if !ok {
 			return
@@ -26,7 +29,7 @@ func deletePostHandler(db *sql.DB) authenticatedHandler {
 
 		if err != nil {
 			log.Printf("Count deleted posts: %v", err)
-			authError(w, http.StatusInternalServerError, "Could not delete post")
+			web.Error(w, http.StatusInternalServerError, "Could not delete post")
 			return
 		}
 
@@ -34,12 +37,12 @@ func deletePostHandler(db *sql.DB) authenticatedHandler {
 
 		if err != nil {
 			log.Printf("Count deleted posts: %v", err)
-			authError(w, http.StatusInternalServerError, "Could not confirm deletion")
+			web.Error(w, http.StatusInternalServerError, "Could not confirm deletion")
 			return
 		}
 
 		if count == 0 {
-			authError(w, http.StatusNotFound, "Post not found")
+			web.Error(w, http.StatusNotFound, "Post not found")
 			return
 		}
 

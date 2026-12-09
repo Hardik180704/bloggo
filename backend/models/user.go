@@ -1,19 +1,19 @@
-package main
+package models
 
 import (
+	"errors"
 	"net/mail"
 	"strings"
-	"errors"
 )
 
 type User struct {
-	ID int64 `json:"id"`
-	Name string `json:"name"`
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
 	Email string `json:"email"`
 }
 
-func cleanEmail(value string) (string, error) {
-    email := strings.ToLower(strings.TrimSpace(value))
+func CleanEmail(value string) (string, error) {
+	email := strings.ToLower(strings.TrimSpace(value))
 	address, err := mail.ParseAddress(email)
 
 	if err != nil {

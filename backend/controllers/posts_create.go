@@ -1,32 +1,35 @@
-package main
+package controllers
 
 import (
-	"net/http"
-	"database/sql"
-	"time"
 	"context"
+	"database/sql"
 	"log"
+	"net/http"
+	"time"
+
+	"bloggo/backend/models"
+	"bloggo/backend/web"
 )
 
-func createPostHandler(db *sql.DB) authenticatedHandler {
-    return func(w http.ResponseWriter, r *http.Request, user User) {
-		var input PostInput
+func CreatePost(db *sql.DB) func(http.ResponseWriter, *http.Request, *models.User) {
+	return func(w http.ResponseWriter, r *http.Request, user *models.User) {
+		var input models.PostInput
 
-		if(!readAuthJson(w, r, &input)) {
+		if !web.ReadJSON(w, r, &input) {
 			return
 		}
 
-		err := validatePost(&input)
+		err := models.ValidatePost(&input)
 
 		if err != nil {
-			authError(w, http.StatusBadRequest, err.Error())
+			web.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		var post Post
+		var post models.Post
 
 		err = db.QueryRowContext(ctx, `
 			INSERT INTO posts (author_id, title, body)
@@ -38,10 +41,10 @@ func createPostHandler(db *sql.DB) authenticatedHandler {
 
 		if err != nil {
 			log.Printf("Create post: %v", err)
-			authError(w, http.StatusInternalServerError, "Could not create post")
+			web.Error(w, http.StatusInternalServerError, "Could not create post")
 			return
 		}
 
-		authJson(w, http.StatusCreated, post)
-    }
+		web.JSON(w, http.StatusCreated, post)
+	}
 }

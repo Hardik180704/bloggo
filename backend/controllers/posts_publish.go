@@ -1,41 +1,40 @@
-package main
+package controllers
 
 import (
-	"database/sql"
-	"net/http"
-	"log"
 	"context"
-	"time"
+	"database/sql"
 	"errors"
+	"log"
+	"net/http"
+	"time"
+
+	"bloggo/backend/models"
+	"bloggo/backend/web"
 )
 
-type PublishInput struct {
-	Published *bool `json:"published"`
-}
-
-func publishPostHandler(db *sql.DB) authenticatedHandler {
-	return func(w http.ResponseWriter, r *http.Request, user User) {
-		id, ok := readPostId(w, r)
+func PublishPost(db *sql.DB) func(http.ResponseWriter, *http.Request, *models.User) {
+	return func(w http.ResponseWriter, r *http.Request, user *models.User) {
+		id, ok := ReadPostID(w, r)
 
 		if !ok {
 			return
 		}
 
-		var input PublishInput
+		var input models.PublishInput
 
-		if !readAuthJson(w, r, &input) {
+		if !web.ReadJSON(w, r, &input) {
 			return
 		}
 
 		if input.Published == nil {
-			authError(w, http.StatusBadRequest, "Published must be set to true or false")
+			web.Error(w, http.StatusBadRequest, "Published must be set to true or false")
 			return
 		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		var post Post
+		var post models.Post
 
 		err := db.QueryRowContext(ctx, `
 			UPDATE posts
@@ -53,16 +52,16 @@ func publishPostHandler(db *sql.DB) authenticatedHandler {
 		)
 
 		if errors.Is(err, sql.ErrNoRows) {
-			authError(w, http.StatusNotFound, "Post not found")
-			return
-		}
- 
-		if err != nil {
-			log.Printf("Publish post: %v", err)
-			authError(w, http.StatusInternalServerError, "Could not change publication status")
+			web.Error(w, http.StatusNotFound, "Post not found")
 			return
 		}
 
-		authJson(w, http.StatusOK, post)
+		if err != nil {
+			log.Printf("Publish post: %v", err)
+			web.Error(w, http.StatusInternalServerError, "Could not change publication status")
+			return
+		}
+
+		web.JSON(w, http.StatusOK, post)
 	}
 }

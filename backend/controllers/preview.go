@@ -1,4 +1,4 @@
-package main
+package controllers
 
 import (
 	"encoding/json"
@@ -12,7 +12,7 @@ type PreviewInput struct {
 	Body  string `json:"body"`
 }
 
-func previewHandler(w http.ResponseWriter, r *http.Request) {
+func Preview(w http.ResponseWriter, r *http.Request) {
 	var input PreviewInput
 
 	err := json.NewDecoder(r.Body).Decode(&input)
@@ -33,6 +33,6 @@ func previewHandler(w http.ResponseWriter, r *http.Request) {
 	err = json.NewEncoder(w).Encode(input)
 
 	if err != nil {
-		log.Printf("send preview response: %v", err) 
+		log.Printf("send preview response: %v", err)
 	}
 }

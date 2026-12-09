@@ -1,17 +1,20 @@
-package main
+package controllers
 
 import (
-	"database/sql"
-	"net/http"
-	"log"
-	"errors"
 	"context"
+	"database/sql"
+	"errors"
+	"log"
+	"net/http"
 	"time"
+
+	"bloggo/backend/models"
+	"bloggo/backend/web"
 )
 
-func getPostHandler(db *sql.DB) http.HandlerFunc {
+func GetPost(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-        id, ok := readPostId(w, r)
+		id, ok := ReadPostID(w, r)
 
 		if !ok {
 			return
@@ -20,17 +23,17 @@ func getPostHandler(db *sql.DB) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		var post Post
+		var post models.Post
 
 		err := db.QueryRowContext(ctx,
-			`SELECT 
-			id, 
-			author_id, 
-			title, body, 
-			published, 
-			created_at, 
-			updated_at 
-			FROM posts 
+			`SELECT
+			id,
+			author_id,
+			title, body,
+			published,
+			created_at,
+			updated_at
+			FROM posts
 			WHERE id = $1 AND published = true
 			`, id).Scan(
 			&post.ID,
@@ -43,16 +46,16 @@ func getPostHandler(db *sql.DB) http.HandlerFunc {
 		)
 
 		if errors.Is(err, sql.ErrNoRows) {
-			authError(w, http.StatusNotFound, "Post not found")
+			web.Error(w, http.StatusNotFound, "Post not found")
 			return
 		}
 
 		if err != nil {
 			log.Printf("Get post: %v", err)
-			authError(w, http.StatusInternalServerError, "Could not load post")
+			web.Error(w, http.StatusInternalServerError, "Could not load post")
 			return
 		}
 
-		authJson(w, http.StatusOK, post)
+		web.JSON(w, http.StatusOK, post)
 	}
 }

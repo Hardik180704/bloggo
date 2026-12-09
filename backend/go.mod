@@ -1,4 +1,4 @@
-module example.com/go-basics
+module bloggo/backend
 
 go 1.27.4
 

@@ -1,21 +1,25 @@
-package main
+package middleware
 
 import (
 	"net/http"
-	"os"
+
+	"bloggo/backend/config"
 )
 
-func allowFrontend(next http.Handler) http.Handler {
+// AllowFrontend speaks CORS only for the configured frontend origin and
+// answers preflights directly. Requests without an Origin header (curl,
+// server-to-server calls) pass straight through.
+func AllowFrontend(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		allowed := os.Getenv("FRONTEND_ORIGIN")
+		allowed := config.FrontendOrigin()
 		w.Header().Add("Vary", "Origin")
 
 		if origin == "" {
 			next.ServeHTTP(w, r)
 			return
 		}
-		
+
 		if origin != allowed {
 			http.Error(w, "Origin is not allowed", http.StatusForbidden)
 			return

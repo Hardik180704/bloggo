@@ -1,15 +1,18 @@
-package main
+package controllers
 
 import (
-	"database/sql"
-	"net/http"
 	"context"
-	"time"
+	"database/sql"
 	"log"
+	"net/http"
+	"time"
+
+	"bloggo/backend/models"
+	"bloggo/backend/web"
 )
 
-func listPostsHandler(db *sql.DB) http.HandlerFunc {
-    return func(w http.ResponseWriter, r *http.Request) {
+func ListPosts(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
@@ -23,29 +26,29 @@ func listPostsHandler(db *sql.DB) http.HandlerFunc {
 
 		if err != nil {
 			log.Printf("List posts: %v", err)
-			authError(w, http.StatusInternalServerError, "Could not load posts")
+			web.Error(w, http.StatusInternalServerError, "Could not load posts")
 			return
 		}
 
 		defer rows.Close()
 
-		posts := []Post{}
+		posts := []models.Post{}
 		for rows.Next() {
-			var post Post
+			var post models.Post
 
 			err := rows.Scan(
-				&post.ID, 
-				&post.AuthorID, 
-				&post.Title, 
-				&post.Body, 
-				&post.Published, 
-				&post.CreatedAt, 
+				&post.ID,
+				&post.AuthorID,
+				&post.Title,
+				&post.Body,
+				&post.Published,
+				&post.CreatedAt,
 				&post.UpdatedAt,
 			)
 
 			if err != nil {
 				log.Printf("Scan posts: %v", err)
-				authError(w, http.StatusInternalServerError, "Could not load posts")
+				web.Error(w, http.StatusInternalServerError, "Could not load posts")
 				return
 			}
 
@@ -54,10 +57,10 @@ func listPostsHandler(db *sql.DB) http.HandlerFunc {
 
 		if err := rows.Err(); err != nil {
 			log.Printf("Read posts: %v", err)
-			authError(w, http.StatusInternalServerError, "Could not load posts")
+			web.Error(w, http.StatusInternalServerError, "Could not load posts")
 			return
 		}
 
-		authJson(w, http.StatusOK, posts)
+		web.JSON(w, http.StatusOK, posts)
 	}
 }
