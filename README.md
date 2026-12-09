@@ -21,8 +21,12 @@ Work in progress — this README is updated as the project progresses.
 - `GET /api/auth/me` — protected endpoint that resolves the current user from the session cookie
 - `POST /api/posts` — protected endpoint that validates title/body and inserts a post owned by the logged-in user
 - `GET /api/posts` — public feed of the latest 50 published posts, newest first
+- `GET /api/posts/{id}` — single published post by ID (drafts are invisible here)
 - `GET /api/me/posts` — protected endpoint listing the current user's latest 50 posts, drafts included
-- Middleware: a browser-request check (`trustedBrowserRequest`) on the mutating endpoints and session authentication for protected routes (`requireAuth`)
+- `PUT /api/posts/{id}` — updates the title/body of the logged-in user's post
+- `PATCH /api/posts/{id}/publish` — flips the publish flag of the logged-in user's post
+- `DELETE /api/posts/{id}` — deletes the logged-in user's post
+- Middleware: a browser-request check (`trustedBrowserRequest`) on the CSRF-sensitive endpoints, session authentication for protected routes (`requireAuth`), and a CORS wrapper (`allowFrontend`) around the whole server
 - Consolidated JSON request/response helpers for the auth endpoints with a strict media-type check and a 1 MiB body limit
 - PostgreSQL connectivity via `pgx/v5` (through `database/sql`) with a 15s connect/ping timeout on startup
 - Configuration loaded from a `.env` file with `godotenv`; `DATABASE_URL` is required
@@ -44,7 +48,11 @@ Work in progress — this README is updated as the project progresses.
 | `posts_create.go` | `POST /api/posts` handler (auth required, validation, insert)          |
 | `posts_list.go`   | `GET /api/posts` handler (public, published posts only)                |
 | `posts_mine.go`   | `GET /api/me/posts` handler (auth required, the user's own posts)      |
-| `posts_get.go`    | Placeholder for the single-post handler (work in progress)             |
+| `posts_get.go`    | `GET /api/posts/{id}` handler (public, published posts only)           |
+| `posts_update.go` | `PUT /api/posts/{id}` handler (auth required, owner-only edit)         |
+| `posts_publish.go`| `PATCH /api/posts/{id}/publish` handler (auth + owner, publish flag)   |
+| `posts_delete.go` | `DELETE /api/posts/{id}` handler (auth + owner, removes the row)       |
+| `cors.go`         | `allowFrontend` CORS middleware: headers, preflights, origin allowlist |
 | `auth_users.go`   | `User` model and email normalization/validation (`cleanEmail`)         |
 | `auth_json.go`    | Shared helpers for auth endpoints: body reading, JSON responses, errors      |
 | `database.go`     | `openDB` — opens the pgx connection and pings it with a 15s timeout          |
@@ -252,21 +260,79 @@ Public feed of the latest 50 published posts, newest first. No session or middle
 
 - `500` — when the posts could not be loaded.
 
+### `GET /api/posts/{id}`
+
+Fetches a single post by ID. Public, but **only published posts are visible** — drafts return `404` even to the author outside this route.
+
+- `200 OK` with the same post JSON shape as `GET /api/posts`
+- `400` — the ID in the path is not a positive integer
+- `404` — no published post with that ID ("Post not found")
+- `500` — when the post could not be loaded
+
 ### `GET /api/me/posts`
 
-Lists the current user's latest 50 posts, newest first — drafts included. Wrapped in the browser-request check and `requireAuth`; a post not owned by the caller never appears here.
+Lists the current user's latest 50 posts, newest first — drafts included. Wrapped in `requireAuth`; a post not owned by the caller never appears here.
 
 - `200 OK` with the same post JSON shape as `GET /api/posts` (an empty array when the user has no posts)
 - `401` — not logged in
-- `403` — cross-site or wrong-`Origin` browser request
 - `500` — when the posts could not be loaded
+
+### `PUT /api/posts/{id}`
+
+Rewrites the title and body of the caller's post (the whole post, not a merge — both fields are required). Requires the header `Content-Type: application/json` (otherwise `415`). Route is wrapped in `requireAuth` only.
+
+Ownership is enforced in the `UPDATE ... WHERE author_id = $user` statement, so another user's post or a nonexistent ID indistinguishably returns `404`. `updated_at` is bumped on success.
+
+Request (same validation rules as `POST /api/posts`):
+
+```json
+{ "title": "My post (edited)", "body": "Updated content" }
+```
+
+- `200 OK` with the updated post JSON
+- `401` — not logged in
+- `415` / `400` — wrong media type, malformed JSON, or failed validation
+- `404` — no such post owned by the caller
+- `500` — unexpected failure while updating
+
+### `PATCH /api/posts/{id}/publish`
+
+Flips the publication flag of the caller's post. Wrapped in the browser-request check and `requireAuth`, requires `Content-Type: application/json`.
+
+Request:
+
+```json
+{ "published": true }
+```
+
+The `published` field is required — omitting it returns `400` ("Published must be set to true or false"). Both directions work: publishing a draft or unpublishing a live post (which takes it out of the public feed and any single-post route).
+
+- `200 OK` with the updated post JSON
+- `401` — not logged in
+- `403` — cross-site or wrong-`Origin` browser request
+- `415` / `400` — wrong media type, malformed JSON, or missing `published`
+- `404` — no such post owned by the caller
+- `500` — unexpected failure while updating
+
+### `DELETE /api/posts/{id}`
+
+Deletes the caller's post and responds with an empty body. Wrapped in the browser-request check and `requireAuth`.
+
+- `204 No Content` — the post row is gone
+- `401` — not logged in
+- `403` — cross-site or wrong-`Origin` browser request
+- `404` — no such post owned by the caller ("Post not found")
+- `500` — unexpected failure while deleting
+
+Deleting a post is an owner-scoped delete: the `DELETE` statement matches `id` **and** `author_id`, and zero affected rows is reported as `404` rather than success.
 
 ### Middleware
 
-Two handlers wrap the routes registered in `main.go`:
+Three wrappers route requests through in `main.go`:
 
-- **`trustedBrowserRequest`** — applied to the mutating endpoints (auth `register`/`login`/`logout`, `POST /api/posts`, `GET /api/me/posts`). It rejects requests whose `Sec-Fetch-Site` header says `cross-site`, and when the client sends an `Origin` header, that origin must exactly match `FRONTEND_ORIGIN` — anything else gets `403 Forbidden`. Requests without an `Origin` header (curl, Postman) pass straight through. Fake cross-site browser requests get caught by the `Sec-Fetch-Site` check, so even a spoofed origin cannot pass off a browser request.
-- **`requireAuth`** — wraps protected endpoints (`GET /api/auth/me`, `POST /api/posts`, `GET /api/me/posts`). It validates the session cookie, looks up the matching non-expired session joined with its user, and hands the `User` to the wrapped handler. If the session check itself fails, the client sees `401 Please log in` rather than a server-error.
+- **`allowFrontend`** — wraps the entire server. For requests with an `Origin` header, CORS headers (`Access-Control-Allow-Origin` with credentials, allowed methods and headers) are only emitted when the origin matches `FRONTEND_ORIGIN`, and `OPTIONS` preflights are answered directly with `204 No Content`. Non-matching origins are rejected with `403 Forbidden`; requests without an `Origin` header (curl, Postman, server-to-server calls) pass straight through, and `Vary: Origin` is always added so caches never serve one origin's response to another.
+- **`trustedBrowserRequest`** — applied to the auth-mutating endpoints (`register`/`login`/`logout`), `POST /api/posts`, `PATCH /api/posts/{id}/publish`, and `DELETE /api/posts/{id}`. It rejects requests whose `Sec-Fetch-Site` header says `cross-site`, and when the client sends an `Origin` header, that origin must exactly match `FRONTEND_ORIGIN` — anything else gets `403 Forbidden`. Requests without an `Origin` header (curl, Postman) pass straight through. Fake cross-site browser requests get caught by the `Sec-Fetch-Site` check, so even a spoofed origin cannot pass off a browser request.
+- **`requireAuth`** — wraps protected endpoints (`GET /api/auth/me`, the post-mutation routes, and `GET /api/me/posts`). It validates the session cookie, looks up the matching non-expired session joined with its user, and hands the `User` to the wrapped handler. If the session check itself fails, the client sees `401 Please log in` rather than a server error.
 
 ## Configuration
 
@@ -281,7 +347,7 @@ COOKIE_SECURE=true
 | Variable          | Required | Setting                                                        |
 | ----------------- | -------- | -------------------------------------------------------------- |
 | `DATABASE_URL`    | yes      | PostgreSQL connection string; startup fails without it         |
-| `FRONTEND_ORIGIN` | no       | The only `Origin` browser requests may send to the wrapped endpoints    |
+| `FRONTEND_ORIGIN` | no       | Allowed browser origin for CORS headers and origin checks       |
 | `COOKIE_SECURE`   | no       | `true` marks session cookies as `Secure` (HTTPS deployments)   |
 
 Other settings are currently hardcoded while the project is small:
@@ -312,6 +378,8 @@ psql "$DATABASE_URL" -f schema.sql
 - Session cookies are `HttpOnly`, `SameSite=Lax`, scoped to `/`, valid for 7 days, and flagged `Secure` when `COOKIE_SECURE=true` — the raw token is only in the browser, the hash only in the DB.
 - Logout **deletes the session row**, so the token is invalidated for everyone holding it — clearing the browser cookie alone would leave the token usable until expiry.
 - The mutating endpoints sit behind a browser-request check that weeds out cross-site requests: `Sec-Fetch-Site: cross-site` is always rejected, and an `Origin` header is only accepted when it matches `FRONTEND_ORIGIN` (CSRF protection; see [Middleware](#middleware)).
+- The server as a whole speaks **CORS only to `FRONTEND_ORIGIN`**: no `Access-Control-Allow-Origin` headers are emitted for any other origin, and matching browser origins can send credentialed (cookie) requests. A foreign site's browser-side scripts can therefore neither invoke nor read the API cross-site.
+- Every post-mutation endpoint filters by the logged-in user's ID in the SQL itself (`WHERE author_id = $user` or `WHERE id AND author_id`), so ownership cannot be bypassed by crafting a request.
 - API responses expose `id`, `name`, and `email` only — password hashes and session tokens stay server-side.
 - Auth endpoints send `Cache-Control: no-store` so intermediaries don't cache responses, and cap request bodies at 1 MiB.
 
@@ -360,7 +428,19 @@ Prerequisites: Go 1.27+, PostgreSQL.
 
    # the public feed (published posts only) and your own posts (drafts included)
    curl -i http://localhost:8080/api/posts
+   curl -i http://localhost:8080/api/posts/1
    curl -i -b cookies.txt http://localhost:8080/api/me/posts
+
+   # edit, publish, and delete your post
+   curl -i -b cookies.txt -H 'Content-Type: application/json' -X PUT \
+        -d '{"title":"Hello (edited)","body":"World (edited)"}' \
+        http://localhost:8080/api/posts/1
+
+   curl -i -b cookies.txt -H 'Content-Type: application/json' -X PATCH \
+        -d '{"published":true}' \
+        http://localhost:8080/api/posts/1/publish
+
+   curl -i -b cookies.txt -X DELETE http://localhost:8080/api/posts/1
 
    # end the session again
    curl -i -b cookies.txt http://localhost:8080/api/auth/logout
@@ -372,6 +452,5 @@ Prerequisites: Go 1.27+, PostgreSQL.
 
 ## Roadmap
 
-- Remaining posts endpoints: get, update, and delete a single post; publishing a post
 - Request logging, timeouts, and error-handling middleware
 - Tests for handlers and database access
