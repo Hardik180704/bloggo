@@ -55,7 +55,13 @@ func run() error {
 
 	mux.HandleFunc("GET /api/posts/{id}", getPostHandler(db))
 
-	mux.HandleFunc("GET /api/me/posts", trustedBrowserRequest(requireAuth(db, myPostsHandler(db))))
+	mux.HandleFunc("PUT /api/posts/{id}", requireAuth(db, updatePostHandler(db)))
+
+	mux.HandleFunc("PATCH /api/posts/{id}/publish", trustedBrowserRequest(requireAuth(db, publishPostHandler(db))))
+
+	mux.HandleFunc("DELETE /api/posts/{id}", trustedBrowserRequest(requireAuth(db, deletePostHandler(db))))
+
+	mux.HandleFunc("GET /api/me/posts", requireAuth(db, myPostsHandler(db)))
 
 	server := &http.Server{
 		Addr:              "localhost:8080",
