@@ -4,7 +4,7 @@
   </a>
 </p>
 
-# go-server-basics
+# Bloggo
 
 A small REST API in Go built as a learning project. It is deliberately framework-free — just the standard library, a SQL driver, and a few focused dependencies — so the "backend fundamentals" (routing, JSON handling, input validation, database access, auth) stay visible instead of being hidden behind a framework.
 

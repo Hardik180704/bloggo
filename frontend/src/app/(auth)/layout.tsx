@@ -17,7 +17,7 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
         <footer className="text-center text-xs text-muted-foreground">
           Powered by a tiny Go API ·{" "}
           <Link
-            href="https://github.com/Hardik180704/go-server-basics"
+            href="https://github.com/Hardik180704/bloggo"
             target="_blank"
             rel="noreferrer"
             className="underline underline-offset-4 hover:text-foreground"

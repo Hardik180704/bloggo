@@ -115,7 +115,7 @@ export function AppSidebar({
         ) : null}
 
         <a
-          href="https://github.com/Hardik180704/go-server-basics"
+          href="https://github.com/Hardik180704/bloggo"
           target="_blank"
           rel="noreferrer"
           className="flex items-center gap-3 rounded-2xl px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-white/60 hover:text-foreground"
