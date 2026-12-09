@@ -6,13 +6,9 @@
 
 # Bloggo
 
-A small REST API in Go built as a learning project. It is deliberately framework-free — just the standard library, a SQL driver, and a few focused dependencies — so the "backend fundamentals" (routing, JSON handling, input validation, database access, auth) stay visible instead of being hidden behind a framework.
+A tiny publishing platform, built full-stack: **Bloggo**, a Next.js 16 frontend in [`frontend/`](frontend/) on top of a framework-free Go REST API in [`backend/`](backend/). The backend has no framework on purpose — just the standard library, a SQL driver, and a few focused dependencies — so the fundamentals (routing, JSON handling, input validation, database access, session auth, CSRF and CORS) stay visible instead of being hidden behind a framework.
 
-Work in progress — this README is updated as the project progresses.
-
-## Screenshots
-
-The repository ships with a Next.js 16 frontend (`frontend/`, the "Bloggo" app) that runs on top of this API.
+Authors draft posts privately, publish with one click, unpublish just as fast, and read everyone's latest work in a public feed — cookie sessions with hashed server-side tokens, bcrypt password hashing, and ownership checks enforced in the SQL itself.
 
 <p align="center">
   <img src="docs/screenshots/dashboard.png" width="860" alt="Bloggo dashboard - greeting, onboarding checklist, quick actions and the articles feed" />
