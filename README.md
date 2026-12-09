@@ -46,33 +46,35 @@ The repository ships with a Next.js 16 frontend (`frontend/`, the "Bloggo" app) 
 - Consolidated JSON request/response helpers for the auth endpoints with a strict media-type check and a 1 MiB body limit
 - PostgreSQL connectivity via `pgx/v5` (through `database/sql`) with a 15s connect/ping timeout on startup
 - Configuration loaded from a `.env` file with `godotenv`; `DATABASE_URL` is required
-- SQL schema for `users`, `sessions`, and `posts` tables (see `schema.sql`)
+- SQL schema for `users`, `sessions`, and `posts` tables (see `backend/schema.sql`)
 
 ## Project layout
 
+All Go sources live in [`backend/`](backend/); the Next.js frontend in [`frontend/`](frontend/).
+
 | File              | Purpose                                                                      |
 | ----------------- | ---------------------------------------------------------------------------- |
-| `main.go`         | Entrypoint: loads config, opens the DB, wires routes, runs the HTTP server   |
-| `health.go`       | `GET /health` handler (database connectivity check)                          |
-| `handlers.go`     | `POST /api/preview` handler                                                  |
-| `auth_register.go`| `POST /api/auth/register` handler (validation, bcrypt, insert)               |
-| `auth_login.go`   | `POST /api/auth/login` handler (bcrypt check, session creation)              |
-| `auth_sessions.go`| Session tokens and cookies: generation, hashing, set/clear cookie           |
-| `auth_logout.go`  | `POST /api/auth/logout` handler (delete session row, clear cookie)           |
-| `auth.middleware.go`| `requireAuth` session middleware, `meHandler`, browser-request check   |
-| `posts.go`        | `Post` model, create-input validation, and post-ID path parsing        |
-| `posts_create.go` | `POST /api/posts` handler (auth required, validation, insert)          |
-| `posts_list.go`   | `GET /api/posts` handler (public, published posts only)                |
-| `posts_mine.go`   | `GET /api/me/posts` handler (auth required, the user's own posts)      |
-| `posts_get.go`    | `GET /api/posts/{id}` handler (public, published posts only)           |
-| `posts_update.go` | `PUT /api/posts/{id}` handler (auth required, owner-only edit)         |
-| `posts_publish.go`| `PATCH /api/posts/{id}/publish` handler (auth + owner, publish flag)   |
-| `posts_delete.go` | `DELETE /api/posts/{id}` handler (auth + owner, removes the row)       |
-| `cors.go`         | `allowFrontend` CORS middleware: headers, preflights, origin allowlist |
-| `auth_users.go`   | `User` model and email normalization/validation (`cleanEmail`)         |
-| `auth_json.go`    | Shared helpers for auth endpoints: body reading, JSON responses, errors      |
-| `database.go`     | `openDB` — opens the pgx connection and pings it with a 15s timeout          |
-| `schema.sql`      | Table definitions for `users`, `sessions`, and `posts`                       |
+| `backend/main.go` | Entrypoint: loads config, opens the DB, wires routes, runs the HTTP server   |
+| `backend/health.go`| `GET /health` handler (database connectivity check)                          |
+| `backend/handlers.go`| `POST /api/preview` handler                                                |
+| `backend/auth_register.go`| `POST /api/auth/register` handler (validation, bcrypt, insert)       |
+| `backend/auth_login.go`| `POST /api/auth/login` handler (bcrypt check, session creation)         |
+| `backend/auth_sessions.go`| Session tokens and cookies: generation, hashing, set/clear cookie    |
+| `backend/auth_logout.go`| `POST /api/auth/logout` handler (delete session row, clear cookie)     |
+| `backend/auth.middleware.go`| `requireAuth` session middleware, `meHandler`, browser-request check |
+| `backend/posts.go`| `Post` model, create-input validation, and post-ID path parsing       |
+| `backend/posts_create.go` | `POST /api/posts` handler (auth required, validation, insert)          |
+| `backend/posts_list.go`   | `GET /api/posts` handler (public, published posts only)                |
+| `backend/posts_mine.go`   | `GET /api/me/posts` handler (auth required, the user's own posts)      |
+| `backend/posts_get.go`    | `GET /api/posts/{id}` handler (public, published posts only)           |
+| `backend/posts_update.go` | `PUT /api/posts/{id}` handler (auth required, owner-only edit)         |
+| `backend/posts_publish.go`| `PATCH /api/posts/{id}/publish` handler (auth + owner, publish flag)   |
+| `backend/posts_delete.go` | `DELETE /api/posts/{id}` handler (auth + owner, removes the row)       |
+| `backend/cors.go`         | `allowFrontend` CORS middleware: headers, preflights, origin allowlist |
+| `backend/auth_users.go`   | `User` model and email normalization/validation (`cleanEmail`)         |
+| `backend/auth_json.go`    | Shared helpers for auth endpoints: body reading, JSON responses, errors |
+| `backend/database.go`     | `openDB` — opens the pgx connection and pings it with a 15s timeout    |
+| `backend/schema.sql`      | Table definitions for `users`, `sessions`, and `posts`                  |
 
 ## API reference
 
@@ -352,7 +354,7 @@ Three wrappers route requests through in `main.go`:
 
 ## Configuration
 
-The server reads a `.env` file from the project root (gitignored):
+The server reads a `.env` file from the backend directory (gitignored):
 
 ```
 DATABASE_URL=postgres://user:password@localhost:5432/dbname
@@ -383,7 +385,7 @@ Other settings are currently hardcoded while the project is small:
 Use the following command to load the schema (or re-apply it safely — it uses `CREATE TABLE IF NOT EXISTS`):
 
 ```
-psql "$DATABASE_URL" -f schema.sql
+psql "$DATABASE_URL" -f backend/schema.sql
 ```
 
 ## Security notes
@@ -401,9 +403,9 @@ psql "$DATABASE_URL" -f schema.sql
 
 ## Getting started
 
-Prerequisites: Go 1.27+, PostgreSQL.
+Prerequisites: Go 1.27+, Node.js 20+, PostgreSQL.
 
-1. Create a `.env` file in the project root:
+1. Create a `backend/.env` file:
 
    ```
    DATABASE_URL=postgres://user:password@localhost:5432/dbname
@@ -412,16 +414,22 @@ Prerequisites: Go 1.27+, PostgreSQL.
 2. Load the schema:
 
    ```
-   psql "$DATABASE_URL" -f schema.sql
+   psql "$DATABASE_URL" -f backend/schema.sql
    ```
 
-3. Start the server:
+3. Start the API:
 
    ```
-   go run .
+   cd backend && go run .
    ```
 
-4. Try it out. The mutating endpoints check `Sec-Fetch-Site`/`Origin`, which curl does not send, so plain curl is accepted (a browser frontend instead sets `FRONTEND_ORIGIN`):
+4. Start the frontend (new terminal):
+
+   ```
+   cd frontend && npm install && npm run dev
+   ```
+
+5. Try it out. The mutating endpoints check `Sec-Fetch-Site`/`Origin`, which curl does not send, so plain curl is accepted (a browser frontend instead sets `FRONTEND_ORIGIN`):
 
    ```sh
    curl -i http://localhost:8080/health
