@@ -53,6 +53,8 @@ func run() error {
 
 	mux.HandleFunc("GET /api/posts", listPostsHandler(db))
 
+	mux.HandleFunc("GET /api/posts/{id}", getPostHandler(db))
+
 	mux.HandleFunc("GET /api/me/posts", trustedBrowserRequest(requireAuth(db, myPostsHandler(db))))
 
 	server := &http.Server{
