@@ -10,6 +10,22 @@ A small REST API in Go built as a learning project. It is deliberately framework
 
 Work in progress — this README is updated as the project progresses.
 
+## Screenshots
+
+The repository ships with a Next.js 16 frontend (`frontend/`, the "Bloggo" app) that runs on top of this API.
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" width="860" alt="Bloggo dashboard - greeting, onboarding checklist, quick actions and the articles feed" />
+</p>
+<p align="center">
+  <em>The Bloggo dashboard — greeting hero, onboarding checklist, quick actions, and the articles feed</em>
+</p>
+
+| My posts                                                                                       | Editor                                                                                     |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| ![My posts - all drafts and published posts](docs/screenshots/my-posts.png)                      | ![Editor - write, edit, publish and delete posts](docs/screenshots/editor.png)              |
+| <em>My posts — manage every draft and published post with inline actions</em>                    | <em>The editor — write, then publish or delete with one click</em>                          |
+
 ## Features
 
 - HTTP server on `localhost:8080` using Go's `net/http.ServeMux` method-based routing
