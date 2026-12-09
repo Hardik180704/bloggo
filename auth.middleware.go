@@ -42,7 +42,7 @@ func requireAuth(db *sql.DB, next authenticatedHandler) http.HandlerFunc {
 
 		if err != nil {
 			log.Printf("Check session: %v", err)
-			authError(w, http.StatusInternalServerError, "Could not check session")
+			authError(w, http.StatusUnauthorized, "Please log in")
 			return
 		}
 
@@ -55,21 +55,23 @@ func meHandler(w http.ResponseWriter, _ *http.Request, user User) {
 }
 
 func trustedBrowserRequest(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		origin := r.Header.Get("Origin")
-		frontend := os.Getenv("FRONTEND_ORIGIN")
-		apiOrigin := "http://localhost:8080"
+    return func(w http.ResponseWriter, r *http.Request) {
+        origin := r.Header.Get("Origin")
+        frontend := os.Getenv("FRONTEND_ORIGIN")
 
-		if origin != "" {
-			if origin != apiOrigin && (frontend == "" || origin != frontend) {
-				authError(w, http.StatusForbidden, "Origin is not allowed")
-				return
-			}
-		} else if r.Header.Get("Sec-Fetch-Site") != "cross-site" {
-			authError(w, http.StatusForbidden, "Cross-site requests are not allowed")
-			return
-		}
+        // Reject cross-site browser requests.
+        if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+            authError(w, http.StatusForbidden, "Cross-site requests are not allowed")
+            return
+        }
 
-		next(w, r)
-	}
+        // Validate Origin whenever the client provides it.
+        if origin != "" && origin != frontend {
+            authError(w, http.StatusForbidden, "Origin is not allowed")
+            return
+        }
+
+        // Requests without Origin, such as Postman, are allowed.
+        next(w, r)
+    }
 }
