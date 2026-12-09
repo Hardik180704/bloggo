@@ -57,7 +57,7 @@ func run() error {
 
 	server := &http.Server{
 		Addr:              "localhost:8080",
-		Handler:           mux,
+		Handler:           allowFrontend(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
